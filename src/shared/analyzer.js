@@ -58,7 +58,7 @@ async function callAndParse(models, system, user) {
         usedModel = result.model
       } catch (err) {
         // Modelo falhou em nível de API — vai para o próximo
-        console.error(`  ❌ ${model} erro de API (tentativa ${attempt + 1}/2): ${err.message}`)
+        console.log(`  [PARSE] ${model} erro de API (tentativa ${attempt + 1}/2): ${err.message}`)
         break
       }
 
@@ -74,18 +74,17 @@ async function callAndParse(models, system, user) {
       } catch {
         const salvaged = trySalvageTruncatedArray(cleaned)
         if (salvaged) {
-          console.warn(`  ⚠️  JSON truncado de ${usedModel} — recuperados ${salvaged.length} itens completos`)
+          console.log(`  [PARSE] JSON truncado de ${usedModel} — recuperados ${salvaged.length} itens`)
           return salvaged
         }
-        // Loga resposta completa com console.error para garantir visibilidade no GitHub Actions
-        console.error(`  ❌ JSON inválido de ${usedModel} (tentativa ${attempt + 1}/2):`)
-        console.error(`     Resposta (500 chars): ${text.slice(0, 500)}`)
-        console.error(`     Fim da resposta: ${text.slice(-200)}`)
+        console.log(`  [PARSE] JSON inválido de ${usedModel} (tentativa ${attempt + 1}/2):`)
+        console.log(`  [PARSE] Início (500): ${text.slice(0, 500)}`)
+        console.log(`  [PARSE] Fim (200): ${text.slice(-200)}`)
       }
     }
 
     if (i < models.length - 1) {
-      console.error(`  ⚠️  Caindo para o próximo modelo: ${models[i + 1]}`)
+      console.log(`  [PARSE] Caindo para o próximo modelo: ${models[i + 1]}`)
     }
   }
   throw new Error('Nenhum modelo retornou JSON válido')
@@ -102,6 +101,21 @@ async function callAndParse(models, system, user) {
 export async function analyzeItems(items, type) {
   const systemPrompt = type === 'job' ? JOB_ANALYZER_PROMPT : FREELANCE_ANALYZER_PROMPT
   const models = getModelChain('analyzer')
+
+  // ── 0. Smoke test: verifica se o OpenRouter responde antes dos batches ─────
+  console.log(`  [LLM] Testando conexão OpenRouter com modelo: ${models[0]}`)
+  try {
+    const { text, model: m } = await callLlm({
+      models: [models[0]],
+      system: 'Responda apenas com o número 1.',
+      user: '1+0=?',
+      maxTokens: 10
+    })
+    console.log(`  [LLM] Smoke test OK — modelo: ${m} | resposta: ${JSON.stringify(text)}`)
+  } catch (err) {
+    console.log(`  [LLM] Smoke test FALHOU: ${err.message}`)
+    throw new Error(`OpenRouter inacessível antes dos batches: ${err.message}`)
+  }
 
   // ── 1. Pré-filtro local sem IA ─────────────────────────────────────────────
   const { kept: keptRaw, removed } = prefilterItems(items, type)
