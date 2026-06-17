@@ -90,13 +90,14 @@ export async function callLlm({ models, system, user, temperature = 0.3, maxToke
 
       if (res.status === 429 || res.status >= 500) {
         errors.push(`${model}: HTTP ${res.status}`)
-        console.warn(`  ⚠️  ${model} retornou ${res.status} — tentando próximo modelo...`)
+        console.log(`  [LLM] ${model} retornou ${res.status} — tentando próximo modelo...`)
         await sleep(FALLBACK_DELAY_MS * (i + 1))
         continue
       }
 
       if (!res.ok) {
         const body = await res.text()
+        console.log(`  [LLM] ${model} HTTP ${res.status}: ${body.slice(0, 500)}`)
         throw new Error(`HTTP ${res.status}: ${body.slice(0, 300)}`)
       }
 
@@ -105,7 +106,7 @@ export async function callLlm({ models, system, user, temperature = 0.3, maxToke
       // OpenRouter pode retornar 200 com erro no corpo (ex: modelo inexistente)
       if (data.error) {
         errors.push(`${model}: ${data.error.message ?? JSON.stringify(data.error)}`)
-        console.warn(`  ⚠️  ${model} erro da API: ${data.error.message ?? JSON.stringify(data.error).slice(0, 200)}`)
+        console.log(`  [LLM] ${model} erro da API: ${JSON.stringify(data.error).slice(0, 300)}`)
         await sleep(FALLBACK_DELAY_MS * (i + 1))
         continue
       }
@@ -114,19 +115,18 @@ export async function callLlm({ models, system, user, temperature = 0.3, maxToke
       const text = choice?.message?.content
       if (!text) {
         errors.push(`${model}: resposta vazia`)
-        console.warn(`  ⚠️  ${model} retornou resposta vazia — tentando próximo modelo...`)
+        console.log(`  [LLM] ${model} resposta vazia. data=${JSON.stringify(data).slice(0, 300)}`)
         continue
       }
 
-      // Resposta cortada por limite de tokens gera JSON truncado — avisa para diagnóstico
       if (choice.finish_reason === 'length') {
-        console.warn(`  ⚠️  ${model} truncou a resposta (finish_reason=length) — JSON pode estar incompleto`)
+        console.log(`  [LLM] ${model} truncou (finish_reason=length) — JSON pode estar incompleto`)
       }
 
       return { text, model }
     } catch (err) {
       errors.push(`${model}: ${err.message}`)
-      console.warn(`  ⚠️  ${model} falhou: ${err.message}`)
+      console.log(`  [LLM] ${model} falhou: ${err.message}`)
       if (i < models.length - 1) await sleep(FALLBACK_DELAY_MS * (i + 1))
     }
   }
